@@ -108,3 +108,54 @@ export function spokenReply(m) {
   if (x.type === "twap") return what + " in " + x.slices + " slices." + check;
   return what + "." + check;
 }
+
+/* ---------- hands-free: the wake word ---------- */
+// Hands-free mode keeps the browser's recognizer listening and acts only on what follows the wake word at the start of an
+// utterance: "PRIVO, buy 20 dollars of Tesla" or "hey PRIVO" (then the order). Spellings recognizers write for "PRIVO" are
+// accepted. A request that merely names $PRIVO later on ("buy 20 dollars of privo") is not a wake word.
+const WAKE = /^\s*(?:(?:hey|hi|ok|okay|yo)[\s,]+)?(?:privo|pri vo|pre vo|pree vo|prevo|previo|privio|privoh|preevo|brevo|privy oh)\b[\s,.!?:;-]*/i;
+export function wakeSplit(heard) {
+  const t = String(heard || "").trim();
+  const m = WAKE.exec(t);
+  return m ? { wake: true, rest: t.slice(m[0].length).trim() } : { wake: false, rest: t };
+}
+
+/* ---------- recorded audio for browsers without speech recognition ---------- */
+// Firefox and Safari record a short clip; it is resampled to 16 kHz mono and sent as a 16-bit PCM WAV file (small, and read
+// by every speech model). samples: Float32Array in [-1, 1] at fromRate.
+export function downsample(samples, fromRate, toRate = 16000) {
+  if (fromRate <= toRate) return Float32Array.from(samples);
+  const ratio = fromRate / toRate, n = Math.floor(samples.length / ratio), out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.floor(i * ratio), b = Math.min(samples.length, Math.floor((i + 1) * ratio));
+    let s = 0; for (let j = a; j < b; j++) s += samples[j];
+    out[i] = s / Math.max(1, b - a);
+  }
+  return out;
+}
+export function encodeWav(samples, rate = 16000) {
+  const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVE"); str(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) { const x = Math.max(-1, Math.min(1, samples[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); }
+  return new Uint8Array(buf);
+}
+// A WAV the server accepts: RIFF/WAVE, PCM, mono, 8 to 48 kHz, 16-bit, at most maxSeconds long. Returns seconds or null.
+export function wavSeconds(bytes, maxSeconds = 20) {
+  if (!bytes || bytes.length < 44) return null;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), tag = o => String.fromCharCode(...bytes.slice(o, o + 4));
+  if (tag(0) !== "RIFF" || tag(8) !== "WAVE" || tag(12) !== "fmt " || tag(36) !== "data") return null;
+  const fmt = v.getUint16(20, true), ch = v.getUint16(22, true), rate = v.getUint32(24, true), bits = v.getUint16(34, true), len = v.getUint32(40, true);
+  if (fmt !== 1 || ch !== 1 || bits !== 16 || rate < 8000 || rate > 48000 || len > bytes.length - 44) return null;
+  const sec = len / (rate * 2);
+  return sec > 0 && sec <= maxSeconds ? sec : null;
+}
+// What a speech model wrote back, as plain words (no quotes, labels or notes), at most 300 characters.
+export function cleanTranscript(s) {
+  let t = String(s || "").replace(/\r?\n+/g, " ").trim();
+  t = t.replace(/^(?:transcript(?:ion)?|text)\s*:\s*/i, "").replace(/^["'“”‘’`]+|["'“”‘’`]+$/g, "").trim();
+  if (/^\(?(?:no speech|silence|inaudible|empty)\)?\.?$/i.test(t) || /^\[.*\]$/.test(t)) return "";
+  return t.slice(0, 300);
+}
