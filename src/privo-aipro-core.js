@@ -66,6 +66,7 @@ export function assistantPrompt({ pro = false, snapshot = "" } = {}) {
     '{"type":"spot","side":"buy"|"sell","sym":"TSLA","usdg":50} usdg = USDG to spend (buy) or the USDG value to sell; qty = tokens; pct = percent of the balance',
     '{"type":"limit","side":"buy"|"sell","sym":"TSLA","usdg":100,"price":380,"days":7} price = worst USDG per token; stock tokens only',
     '{"type":"twap","side":"buy"|"sell","sym":"TSLA","qty":3,"price":400,"slices":6,"everyMin":15,"days":1} stock tokens only',
+    '{"type":"dca","side":"buy","sym":"TSLA","usdg":20,"buys":4,"every":"week","price":450} recurring buy (DCA): usdg = USDG for EACH buy, every "day" (2 to 30 buys) or "week" (2 to 5 buys), price = optional cap per token; stock tokens only',
     '{"type":"basket","legs":[{"sym":"NVDA","pct":60},{"sym":"AMD","pct":40}],"usdg":90,"name":"Chips"} 2 to 8 stock tokens, pct adds up to 100',
     '{"type":"rebalance","basket":"Big Tech"}   {"type":"open","sym":"NVDA"}',
     "Basket themes: " + BASKET_THEMES.map(([n, s]) => n + " = " + s.join(" ")).join("; ") + ".",

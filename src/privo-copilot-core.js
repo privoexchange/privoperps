@@ -7,6 +7,7 @@
 //   { type: "spot",  side: "buy"|"sell", sym, usdg? | qty? | pct? }
 //   { type: "limit", side, sym, usdg? | qty? | pct?, price }
 //   { type: "twap",  side, sym, usdg? | qty? | pct?, price?, slices, everyMin, days? }
+//   { type: "dca",   side: "buy", sym, usdg? (each buy), buys, every: "day"|"week", price? }   recurring buy, stock tokens
 //   { type: "basket", legs: [{ sym, pct }], usdg, name? }      (legs from a theme or the stocks named)
 //   { type: "rebalance", basket? }
 //   { type: "open", sym }
@@ -64,6 +65,20 @@ export function validate(x) {
       if (x.type !== "spot" && x.days != null) { if (!(x.days > 0 && x.days <= 30)) return { ok: false, error: "Orders stay open up to 30 days" }; out.days = x.days; }
       return { ok: true, intent: out };
     }
+    case "dca": {
+      if (!sym || !live(sym)) return { ok: false, error: "No live market for " + (x.sym || "that") };
+      if (!isStock(sym)) return { ok: false, error: "A DCA buys stock tokens only" };
+      if (x.side != null && x.side !== "buy") return { ok: false, error: "A DCA buys on a schedule. To sell over time, use a TWAP" };
+      if (x.qty != null || x.pct != null) return { ok: false, error: "Give the USDG for each buy, for example \"20 dollars every week\"" };
+      const every = x.every === "day" || x.every === "week" ? x.every : null;
+      if (!every) return { ok: false, error: "A DCA buys every day or every week" };
+      const max = every === "day" ? 30 : 5, buys = Math.round(x.buys ?? (every === "day" ? 7 : 4));
+      if (!(buys >= 2 && buys <= max)) return { ok: false, error: `A ${every === "day" ? "daily" : "weekly"} DCA makes 2 to ${max} buys (an order lives at most 30 days)` };
+      if (x.usdg != null && !pos(x.usdg)) return { ok: false, error: "That amount is not valid" };
+      const out = { type: "dca", side: "buy", sym, ...(x.usdg != null ? { usdg: x.usdg } : {}), buys, every };
+      if (x.price != null) { if (!pos(x.price)) return { ok: false, error: "That price is not valid" }; out.price = x.price; }
+      return { ok: true, intent: out };
+    }
     case "basket": {
       if (!Array.isArray(x.legs) || x.legs.length < 2 || x.legs.length > BASKET_MAX) return { ok: false, error: "A basket holds 2 to " + BASKET_MAX + " stock tokens" };
       const legs = x.legs.map(l => ({ sym: String(l.sym || "").toUpperCase().replace(/^\$/, ""), pct: +l.pct }));
@@ -118,9 +133,12 @@ export function parse(text, { names = {} } = {}) {
 
   let rest = " " + low + " ";
   const take = re => { const m = rest.match(re); if (m) rest = rest.replace(m[0], " "); return m; };
-  const price = take(/(?:\bat\b|@|\bprice\b|<=|>=)\s*\$?\s*(\d+(?:\.\d+)?)/);
+  const price = take(/(?:\bat\b|@|\bprice\b|<=|>=|\bbelow\b|\bunder\b|\bmax(?:imum)?\b)\s*\$?\s*(\d+(?:\.\d+)?)/);
+  // a recurring buy: "every week", "each day", "per week", "daily", "weekly", "every 7 days"; "for 4 weeks" or "8 times" sets the count
+  const period = take(/\b(?:every|each|per|a|once a)\s+(day|week)\b|\b(daily|weekly)\b|\bevery\s+(1|7)\s+days?\b/);
+  const weeks = take(/(?:\bfor\b|\bover\b)?\s*(\d+)\s*weeks?\b/);
   const every = take(/(?:\bevery\b|\bper\b)\s*(\d+(?:\.\d+)?)?\s*(minutes?|mins?|m|hours?|hrs?|h|days?|d)\b/);
-  const slices = take(/(\d+)\s*(?:x|times|slices?|parts?)\b/);
+  const slices = take(/(\d+)\s*(?:x|times|slices?|parts?|buys)\b/);
   const days = take(/(?:\bfor\b|\bexpires?\b)?\s*(\d+)\s*(?:days?|d)\b/);
   const usdg = take(/\$\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:usdg|usd|dollars?|bucks?)\b/);
   const pctAll = [...rest.matchAll(/(\d+(?:\.\d+)?)\s*%/g)];
@@ -155,8 +173,18 @@ export function parse(text, { names = {} } = {}) {
 
   if (!syms.length) return null;
   const sym = syms[0];
-  if (!side) return W.open.test(low) || syms.length === 1 && low.replace(/[^a-z]/g, "") === sym.toLowerCase() ? check({ type: "open", sym }) : null;
+  if (!side && !period) return W.open.test(low) || syms.length === 1 && low.replace(/[^a-z]/g, "") === sym.toLowerCase() ? check({ type: "open", sym }) : null;
 
+  if (period) {
+    const p = period[1] || period[2] || period[3], every = /^(day|daily|1)$/.test(p) ? "day" : "week";
+    const buys = slices ? parseInt(slices[1], 10) : every === "week" && weeks ? parseInt(weeks[1], 10) : every === "day" && days ? parseInt(days[1], 10) : undefined;
+    const o = { type: "dca", side: side === "sell" ? "sell" : "buy", sym, every, ...(buys ? { buys } : {}) };
+    if (usdg) o.usdg = num(usdg[1] || usdg[2]);
+    else if (pctAll.length || word) return { error: "Give the USDG for each buy, for example \"20 dollars every week\"" };
+    else { const n = rest.match(/\b(\d+(?:\.\d+)?)\b/); if (n) o.usdg = num(n[1]); }
+    if (price) o.price = num(price[1]);
+    return check(o);
+  }
   const type = W.twap.test(low) || slices || every ? "twap" : W.limit.test(low) || price ? "limit" : "spot";
   const o = { type, side, sym };
   if (usdg) o.usdg = num(usdg[1] || usdg[2]);
@@ -184,6 +212,7 @@ export function systemPrompt() {
     '{"type":"spot","side":"buy"|"sell","sym":"TSLA","usdg":50} usdg = USDG to spend (buy) or the USDG value to sell; qty = tokens; pct = percent of the balance',
     '{"type":"limit","side":"buy"|"sell","sym":"TSLA","usdg":100,"price":380,"days":7} price = worst USDG per token; stock tokens only',
     '{"type":"twap","side":"buy"|"sell","sym":"TSLA","qty":3,"price":400,"slices":6,"everyMin":15,"days":1} stock tokens only',
+    '{"type":"dca","side":"buy","sym":"TSLA","usdg":20,"buys":4,"every":"week","price":450} recurring buy (DCA): usdg = USDG for EACH buy, every "day" (2 to 30 buys) or "week" (2 to 5 buys), price = optional cap per token; stock tokens only',
     '{"type":"basket","legs":[{"sym":"NVDA","pct":60},{"sym":"AMD","pct":40}],"usdg":90,"name":"Chips"} 2 to 8 stock tokens, pct adds up to 100',
     '{"type":"rebalance","basket":"Big Tech"}   {"type":"open","sym":"NVDA"}   {"type":"help"}',
     '{"type":"none","reason":"..."} when the request is not a trade on these markets (news, advice, predictions, anything else).',

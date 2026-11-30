@@ -21,6 +21,16 @@ P("limit buy tsla 100 usdg at 380", { type: "limit", side: "buy", sym: "TSLA", u
 P("buy NVDA 200 usdg at 170 for 30 days", { type: "limit", side: "buy", sym: "NVDA", usdg: 200, price: 170, days: 30 });
 P("twap sell 3 tsla at 400, 6 slices every 10 min", { type: "twap", side: "sell", sym: "TSLA", qty: 3, price: 400, slices: 6, everyMin: 10 });
 P("dca buy 600 usdg nvda 12 times every 1 hour", { type: "twap", side: "buy", sym: "NVDA", usdg: 600, slices: 12, everyMin: 60 });
+// DCA: a recurring buy every day or week; the amount is for each buy
+P("buy 20 dollars of Tesla every week", { type: "dca", side: "buy", sym: "TSLA", usdg: 20, buys: 4, every: "week" });
+P("dca $50 nvda daily for 10 days", { type: "dca", side: "buy", sym: "NVDA", usdg: 50, buys: 10, every: "day" });
+P("buy 25 usdg tsla weekly 5 times max 500", { type: "dca", side: "buy", sym: "TSLA", usdg: 25, buys: 5, every: "week", price: 500 });
+P("dca 20 TSLA every week", { type: "dca", side: "buy", sym: "TSLA", usdg: 20, buys: 4, every: "week" });
+P("buy $10 apple every 7 days for 3 weeks", { type: "dca", side: "buy", sym: "AAPL", usdg: 10, buys: 3, every: "week" });
+P("buy 20 usdg tesla every week for 8 weeks", { error: "2 to 5 buys" });
+P("sell 1 tsla every week", { error: "TWAP" });
+P("buy half my usdg of tsla every week", { error: "USDG for each buy" });
+P("buy $5 eth every day", { error: "stock tokens only" });
 P("basket chips 100", { type: "basket", legs: [{ sym: "NVDA", pct: 20 }, { sym: "AMD", pct: 20 }, { sym: "AVGO", pct: 20 }, { sym: "TSM", pct: 20 }, { sym: "MU", pct: 20 }], usdg: 100, name: "Chips" });
 P("buy 90 usdg aapl msft nvda equally", { type: "basket", legs: [{ sym: "AAPL", pct: 33.33 }, { sym: "MSFT", pct: 33.33 }, { sym: "NVDA", pct: 33.34 }], usdg: 90 });
 P("basket nvda 60 amd 40 50 usdg", { type: "basket", legs: [{ sym: "NVDA", pct: 60 }, { sym: "AMD", pct: 40 }], usdg: 50 });

@@ -53,7 +53,12 @@ export class Privo {
     this.perps = { connect: o => this._perpsConnect(o), deposit: a => this._perpsDeposit(a), order: o => this._perpsOrder(o), positions: () => this._perps(Perps.positions),
       openOrders: () => this._perps(Perps.openOrders), cancel: (orderId, sym) => this._perps((k, id) => Perps.cancelOrder(k, id, orderId, Perps.perpSymbol(sym))),
       holdings: () => this._perps(Perps.holdings), revokeKey: () => this._perps((k, id) => Perps.revokeKey(k, id)) };
-    this.orders = { limit: o => this._orderPlace({ ...o, slices: 1 }), twap: o => this._orderPlace(o), state: rec => Orders.orderState(this.client, Orders.fromJson(rec.order)), cancel: rec => this._send(Orders.cancelTx(rec.order.nonce)),
+    this.orders = { limit: o => this._orderPlace({ ...o, slices: 1 }), twap: o => this._orderPlace(o),
+      // DCA: { sym, amount (USDG for EACH buy), buys, every: "day"|"week", price (cap per stock token) }; the first buy right away
+      dca: ({ sym, amount, buys, every = "week", price }) => {
+        const p = Orders.dcaPlan(buys, every), each = parseUnits(String(amount), Swap.USDG.decimals);
+        return this._orderPlace({ sym, side: "buy", amount: formatUnits(each * BigInt(p.slices), Swap.USDG.decimals), price, slices: p.slices, every: p.interval, days: p.hours / 24 });
+      }, state: rec => Orders.orderState(this.client, Orders.fromJson(rec.order)), cancel: rec => this._send(Orders.cancelTx(rec.order.nonce)),
       // approval left to the PrivoOrders contract for a token (default USDG), and setting it to `keep` (default 0):
       // after a cancel or expiry, lower it to what the bot's still-open orders need
       approval: (token = Swap.USDG.address) => Orders.approval(this.client, this._need(), token),

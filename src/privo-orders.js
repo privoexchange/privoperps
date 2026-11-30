@@ -51,6 +51,22 @@ export function orderSym(o) {
 
 /** side "buy": spend amountIn USDG (6 decimals, bigint) for at least minAmountOut stock (18 decimals).
  *  side "sell": sell amountIn stock for at least minAmountOut USDG, after the 0.15% fee. */
+// DCA (recurring buy): a buy order in `buys` equal slices one day or one week apart, the first right away. It is a TWAP
+// to the contract. An order lives at most MAX_DAYS, so that caps the buys (30 daily or 5 weekly); each buy keeps a full
+// period to fill, cut to what is left of the MAX_DAYS for the last one. Returns { slices, interval, hours } for newOrder.
+export const DCA_EVERY = { day: 86400, week: 7 * 86400 };
+export const dcaMaxBuys = every => Math.floor((MAX_DAYS * 86400 - 1) / DCA_EVERY[every]) + 1;
+export function dcaPlan(buys, every) {
+  const interval = DCA_EVERY[every];
+  if (!interval) throw new Error("A DCA buys every day or every week");
+  buys = Number(buys);
+  const max = dcaMaxBuys(every);
+  if (!Number.isInteger(buys) || buys < 2 || buys > max) throw new Error(`A ${every === "day" ? "daily" : "weekly"} DCA makes 2 to ${max} buys (an order lives at most ${MAX_DAYS} days)`);
+  return { slices: buys, interval, hours: Math.min(MAX_DAYS * 24, buys * interval / 3600) };
+}
+// A placed order is shown as a DCA when its slices are a day or more apart (TWAP slices are at most a few hours apart).
+export const isDca = o => o.slices > 1 && Number(o.interval) >= DCA_EVERY.day;
+
 export function newOrder({ maker, filler = KEEPER, open = false, sym, side, amountIn, minAmountOut, slices = 1, interval = 0, start = now(), hours = 24 * 7, nonce = randNonce() }) {
   const m = orderMarket(sym);
   if (!m) throw new Error("Orders take stock markets only");

@@ -48,6 +48,8 @@ R({ intent: { type: "spot", side: "buy", sym: "TSLA", usdg: 20 } }, "^Buy 20 dol
 R({ intent: { type: "spot", side: "sell", sym: "NVDA", pct: 50 } }, "^Sell half of your NVDA\\.");
 R({ intent: { type: "limit", side: "buy", sym: "TSLA", usdg: 100, price: 380 } }, "at 380\\. Check");
 R({ intent: { type: "basket", legs: [{}, {}, {}], usdg: 100 } }, "basket of 3 stocks for 100 dollars");
+R({ intent: { type: "dca", side: "buy", sym: "TSLA", usdg: 20, buys: 4, every: "week" } }, "^Buy 20 dollars of TSLA every week, 4 times\\. Check");
+V("buy twenty dollars of tesla every week", { type: "dca", side: "buy", sym: "TSLA", usdg: 20, buys: 4, every: "week" });
 R({ error: "I could not read that. Try \"help\" for examples." }, "^I could not read that\\.$");
 R({ info: { type: "price", sym: "NVDA" } }, "price of NVDA");
 check(!/\b(should|recommend|good buy|profit)\b/i.test(["spot", "limit", "twap"].map(type => spokenReply({ intent: { type, side: "buy", sym: "NVDA", usdg: 5, price: 1, slices: 2 } })).join(" ")), "replies never advise");

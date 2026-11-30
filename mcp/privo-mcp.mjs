@@ -229,6 +229,18 @@ export function buildServer(privo = makePrivo(), { readOnly = E.PRIVO_READ_ONLY 
       description: "Split a stock token buy or sell into slices over time through the PrivoOrders contract. Every slice fills at or better than price.",
       inputSchema: { ...orderIn, slices: z.number().int().min(2).max(100), every_minutes: z.number().min(1).describe("Minutes between slices, at least 1") } }, wrap(a => place(a)));
 
+    server.registerTool("privo_dca_order", { title: "Start a DCA (recurring buy)", annotations: RW,
+      description: "Buy a stock token with the same USDG amount every day or every week, the first buy right away, never above price, through the PrivoOrders contract (an order lives at most 30 days: 2 to 30 daily or 2 to 5 weekly buys). Approves the contract for the total (one transaction), then signs once with no gas; the USDG stays in the wallet until each buy. A buy waits while the price is above the cap.",
+      inputSchema: { symbol: sym.describe("A stock token symbol"), amount: dec.describe("USDG for EACH buy"), buys: z.number().int().min(2).max(30).describe("Number of buys"),
+        every: z.enum(["day", "week"]), price: z.number().positive().describe("Most USDG per stock token any buy may pay") } },
+    wrap(async ({ symbol, amount, buys, every, price }) => {
+      if (market(symbol).kind !== "stock") throw new Error("A DCA buys stock tokens only");
+      capCheck(Number(amount) * buys, LIMITS.maxUsdg, "This DCA");
+      const rec = await privo.orders.dca({ sym: symbol, amount, buys, every, price });
+      const list = orders(); list.push({ ...rec, sym: symbol, side: "buy", amount: String(Number(amount) * buys), price, slices: buys, every, placedAt: new Date().toISOString() }); save("orders", me, list);
+      return { orderId: String(rec.order.nonce), symbol, each: amount, buys, every, price, note: "Signed and handed to PRIVO's keeper. The first buy goes through when the price is at or under the cap; cancel it with privo_cancel_order." };
+    }));
+
     server.registerTool("privo_orders", { title: "List my orders", annotations: RO,
       description: "Limit and TWAP orders this server placed, with how much has filled and whether each is open, done, cancelled or expired." },
     wrap(async () => Promise.all(orders().map(async r => {

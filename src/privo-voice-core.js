@@ -106,6 +106,7 @@ export function spokenReply(m) {
   const what = [x.side === "buy" ? "Buy" : "Sell", amountWords(x), x.sym].filter(Boolean).join(" ");
   if (x.type === "limit") return what + " at " + x.price + "." + check;
   if (x.type === "twap") return what + " in " + x.slices + " slices." + check;
+  if (x.type === "dca") return "Buy " + (x.usdg ? amountWords({ usdg: x.usdg }) + " " : "") + x.sym + " every " + x.every + ", " + x.buys + " times." + check;
   return what + "." + check;
 }
 

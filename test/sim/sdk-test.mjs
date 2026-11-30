@@ -126,6 +126,11 @@ const ap = decodeFunctionData({ abi: erc, data: sent.at(-1).data });
 check(sent.length === n0o + 1 && sent.at(-1).to.toLowerCase() === Swap.USDG.address.toLowerCase() && ap.args[0] === Orders.ORDERS && ap.args[1] >= parseUnits("100", 6), "it approves the Orders contract for the USDG it may spend, one transaction");
 const tw = await privo.orders.twap({ sym: "TSLA", side: "sell", amount: "3", price: 400, slices: 6, every: 600, days: 1 });
 check(tw.order.slices === 6 && tw.order.interval === 600, "orders.twap splits the order into slices");
+const dc = await privo.orders.dca({ sym: "TSLA", amount: "20", buys: 4, every: "week", price: 500 }), dco = Orders.fromJson(dc.order);
+check(dco.slices === 4 && dco.interval === 604800 && dco.amountIn === parseUnits("80", 6) && Orders.slice(dco, 0).amountIn === parseUnits("20", 6) && Number(dco.deadline - dco.start) === 28 * 86400 && Orders.sideOf(dco) === "buy",
+  "orders.dca: 20 USDG every week, 4 buys = one 80 USDG order in 4 weekly slices of 20, living 28 days");
+let dcaRefused = ""; try { await privo.orders.dca({ sym: "TSLA", amount: "20", buys: 6, every: "week", price: 500 }); } catch (e) { dcaRefused = e.message; }
+check(/2 to 5 buys/.test(dcaRefused), "orders.dca refuses a weekly plan longer than an order can live");
 const n0r = sent.length; await privo.orders.revoke();
 const rv = decodeFunctionData({ abi: erc, data: sent.at(-1).data });
 check(sent.length === n0r + 1 && sent.at(-1).to.toLowerCase() === Swap.USDG.address.toLowerCase() && rv.functionName === "approve" && rv.args[0] === Orders.ORDERS && rv.args[1] === 0n, "orders.revoke() sets the USDG approval for the Orders contract to 0");
