@@ -253,9 +253,34 @@ export function realizedEvents(trades) {
     if (t.side === "buy") { p.tsw = (p.tsw * p.qty + t.ts * t.qty) / (p.qty + t.qty || 1); p.qty += t.qty; p.cost += t.usdg; continue; }
     const q = Math.min(t.qty, p.qty); if (!(q > 0)) continue;
     const avg = p.cost / p.qty, proceeds = t.usdg * (q / t.qty), cost = avg * q;
-    out.push({ ts: t.ts, sym: t.sym, pnl: proceeds - cost, cost, proceeds, holdMs: Math.max(0, t.ts - p.tsw), hash: t.hash });
+    out.push({ ts: t.ts, sym: t.sym, qty: q, pnl: proceeds - cost, cost, proceeds, holdMs: Math.max(0, t.ts - p.tsw), hash: t.hash });
     p.cost -= cost; p.qty -= q;
     if (p.qty < 1e-12) { p.qty = 0; p.cost = 0; p.tsw = 0; }
   }
   return out;
+}
+
+// The PnL card for one spot market (privo-pnlcard.js, kind "spot"), from the journal. held: tokens the wallet holds now,
+// px: price now. While tokens are held: their unrealized PnL at their average cost, capped to what the wallet still holds,
+// since their quantity-weighted purchase time. Once all is sold: every sale's realized PnL, average cost and average exit.
+// Returns null when the journal has no cost basis for the market. roe is the return in percent of cost.
+export function spotCard(trades, sym, { held = 0, px = 0 } = {}) {
+  const mine = trades.filter(t => t.sym === sym);
+  if (!mine.length) return null;
+  const p = book(mine)[sym];
+  if (p && p.qty > 0 && p.avg > 0 && held > 0 && px > 0) {
+    const qty = Math.min(p.qty, held), cost = p.avg * qty, pnl = (px - p.avg) * qty;
+    let q = 0, tsw = 0; // purchase time of what is held, weighted the same way as realizedEvents()
+    for (const t of [...mine].sort((a, b) => a.ts - b.ts)) {
+      if (t.side === "buy") { tsw = (tsw * q + t.ts * t.qty) / (q + t.qty || 1); q += t.qty; }
+      else { q -= Math.min(q, t.qty); if (q < 1e-12) { q = 0; tsw = 0; } }
+    }
+    return { kind: "spot", sym, status: "open", pnl, cost, roe: pnl / cost * 100, entry: p.avg, price: px, opened: Math.round(tsw) || 0 };
+  }
+  const ev = realizedEvents(mine);
+  if (!ev.length) return null;
+  const s = k => ev.reduce((a, e) => a + e[k], 0), qty = s("qty"), cost = s("cost"), pnl = s("pnl");
+  if (!(cost > 0 && qty > 0)) return null;
+  return { kind: "spot", sym, status: "closed", pnl, cost, roe: pnl / cost * 100, entry: cost / qty, price: s("proceeds") / qty,
+    opened: Math.min(...mine.filter(t => t.side === "buy").map(t => t.ts)), closed: Math.max(...ev.map(e => e.ts)) };
 }

@@ -1,7 +1,7 @@
 // Spot journal: receipt parsing, Blockscout backfill grouping, and average-cost PnL.
 //   node test/sim/journal-test.mjs
 import { encodeEventTopics, encodeAbiParameters, parseAbiItem, parseUnits } from "viem";
-import { fromReceipt, backfill, book, merge, basketPositions } from "../../src/privo-journal.js";
+import { fromReceipt, backfill, book, merge, basketPositions, spotCard } from "../../src/privo-journal.js";
 import { USDG, WETH, MARKETS } from "../../src/privo-swap.js";
 
 let fail = 0;
@@ -77,6 +77,20 @@ ok(bs.length === 2 && bt.side === "sell" && near(bt.usdg, 39.94) && bn.side === 
   "backfill: a basket sale is split by what each pool paid (39.94 + 19.97 = 59.91 received)");
 const fake3 = async u => (u.includes("/transactions/") ? { ok: false, status: 503 } : { ok: true, json: async () => ({ items: wallet, next_page_params: null }) });
 ok((await backfill(me, { fetchFn: fake3 })).length === 0, "backfill: if the transaction cannot be read, the sale is left out rather than booked wrongly");
+
+// PnL card numbers for one spot market
+const D = 86400000, t0 = 1_700_000_000_000;
+const tt = [{ ts: t0, sym: "TSLA", side: "buy", qty: 1, usdg: 100, hash: "0xa" }, { ts: t0 + 2 * D, sym: "TSLA", side: "buy", qty: 1, usdg: 120, hash: "0xb" },
+  { ts: t0 + 3 * D, sym: "TSLA", side: "sell", qty: 0.5, usdg: 70, hash: "0xc" }, { ts: t0, sym: "NVDA", side: "buy", qty: 2, usdg: 300, hash: "0xd" }];
+const sc = spotCard(tt, "TSLA", { held: 1.5, px: 130 });
+ok(sc.status === "open" && near(sc.entry, 110) && near(sc.cost, 165) && near(sc.pnl, 30) && near(sc.roe, 30 / 165 * 100) && sc.opened === t0 + D,
+  "spotCard while held: 1.5 TSLA at an average cost of 110 against 130 now is +30 USDG, +18.18%, held since the weighted buy time");
+ok(near(spotCard(tt, "TSLA", { held: 1, px: 130 }).pnl, 20), "spotCard counts only what the wallet still holds (1 of 1.5 tracked)");
+const sold = spotCard([...tt, { ts: t0 + 4 * D, sym: "TSLA", side: "sell", qty: 1.5, usdg: 150, hash: "0xe" }], "TSLA", { held: 0, px: 130 });
+ok(sold.status === "closed" && near(sold.cost, 220) && near(sold.pnl, 0) && near(sold.entry, 110) && near(sold.price, 110) && sold.closed === t0 + 4 * D,
+  "spotCard once all is sold: realized 70 + 150 against a cost of 220 is 0.00%, average cost and exit 110");
+ok(spotCard(tt, "AAPL", { held: 1, px: 200 }) === null && spotCard([{ ts: t0, sym: "AMD", side: "sell", qty: 1, usdg: 10, hash: "0xf" }], "AMD", { held: 0, px: 10 }) === null,
+  "spotCard is null without a cost basis (no trades, or only sales the journal cannot match)");
 
 console.log(fail ? `\n${fail} check(s) failed` : "\nall checks passed");
 process.exit(fail ? 1 : 0);
