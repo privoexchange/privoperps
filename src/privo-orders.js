@@ -195,6 +195,20 @@ export function approvalNeeds(items) {
   for (const { o, st } of items) { const k = getAddress(o.tokenIn); need[k] = (need[k] || 0n) + remainingIn(o, st); }
   return need;
 }
+// What a closed order left behind in the approval: the slices it never pulled, once it is cancelled or expired.
+// 0 while it is open, and 0 once every slice filled (fills use up exactly what the order added).
+export function unusedIn(o, st) {
+  if (!st || st.open || st.done) return 0n;
+  return o.amountIn - (o.amountIn / BigInt(o.slices)) * BigInt(st.filled);
+}
+// The allowance to set when handing back what a closed order left: the current allowance minus its unused part, never
+// below `keep` (what open orders still need). Subtracting only that order's part leaves orders placed elsewhere covered.
+// null when there is nothing to lower: no unused part, already lowered, or an unlimited approval (lowered by hand).
+export function releaseTarget(allowance, unused, keep = 0n) {
+  if (allowance >= (1n << 200n) || unused <= 0n) return null;
+  const left = allowance > unused ? allowance - unused : 0n, target = left > keep ? left : keep;
+  return target < allowance ? target : null;
+}
 export const approval = (client, owner, token, contract = ORDERS) => client.readContract({ address: token, abi: ERC20, functionName: "allowance", args: [owner, contract] });
 
 /* ---------- transactions (maker) ---------- */

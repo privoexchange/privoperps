@@ -74,7 +74,7 @@ Other clients (Claude Desktop, Cursor and so on) take the same command in their 
 | `privo_buy`, `privo_sell` | Spot through Uniswap with the 0.15% PRIVO fee (`sell` takes `"all"`) |
 | `privo_basket_buy`, `privo_basket_sell` | 2 to 8 stock tokens in one transaction, all or nothing |
 | `privo_quote_rebalance`, `privo_basket_rebalance` | Back to target shares in one transaction: sell what is above target, buy what is below |
-| `privo_limit_order`, `privo_twap_order`, `privo_orders`, `privo_cancel_order` | Limit and TWAP through PrivoOrders, filled by PRIVO's keeper, never worse than the price |
+| `privo_limit_order`, `privo_twap_order`, `privo_orders`, `privo_cancel_order` | Limit and TWAP through PrivoOrders, filled by PRIVO's keeper, never worse than the price; cancelling also hands back the approval the order never used |
 | `privo_perps_connect`, `privo_perps_deposit`, `privo_perps_order`, `privo_perps_account`, `privo_perps_cancel` | Orderly perps; the 30-day trading key is saved on the agent's machine and cannot withdraw |
 | `privo_ai` | Ask PRIVO AI Pro; each message is paid from the agent's wallet over x402 (one USDG signature, no gas). Suggested tickets are never sent for you |
 

@@ -129,6 +129,16 @@ check(tw.order.slices === 6 && tw.order.interval === 600, "orders.twap splits th
 const n0r = sent.length; await privo.orders.revoke();
 const rv = decodeFunctionData({ abi: erc, data: sent.at(-1).data });
 check(sent.length === n0r + 1 && sent.at(-1).to.toLowerCase() === Swap.USDG.address.toLowerCase() && rv.functionName === "approve" && rv.args[0] === Orders.ORDERS && rv.args[1] === 0n, "orders.revoke() sets the USDG approval for the Orders contract to 0");
+// release: the 100 USDG order expired unfilled (state read from the real contract), another order still needs 50
+let openRefused = ""; try { await privo.orders.release({ ...placed }); } catch (e) { openRefused = e.message; }
+check(/still open/.test(openRefused), "orders.release refuses an order that is still open");
+await give(Swap.USDG.address, parseUnits("150", 6), Orders.ORDERS);
+const expiredRec = { ...placed, order: Orders.toJson({ ...Orders.fromJson(placed.order), deadline: 1n }) };
+const n0x = sent.length, rh = await privo.orders.release(expiredRec, parseUnits("50", 6));
+const rl = decodeFunctionData({ abi: erc, data: sent.at(-1).data });
+check(rh && sent.length === n0x + 1 && sent.at(-1).ok && rl.args[0] === Orders.ORDERS && rl.args[1] === parseUnits("50", 6) && expiredRec.released === rh,
+  "orders.release after expiry: approval 150 -> 50, only the expired order's 100 comes off, one transaction");
+check(await privo.orders.release(expiredRec, 0n) === null && sent.length === n0x + 1, "a second release of the same order sends nothing (no double lowering)");
 
 // baskets: buy three stocks in one router call, then sell half of two of them in one router call
 const bq = await privo.baskets.quote({ legs: ["AAPL", "MSFT", "NVDA"], amount: "90" });

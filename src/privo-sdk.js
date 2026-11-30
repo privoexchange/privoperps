@@ -57,7 +57,9 @@ export class Privo {
       // approval left to the PrivoOrders contract for a token (default USDG), and setting it to `keep` (default 0):
       // after a cancel or expiry, lower it to what the bot's still-open orders need
       approval: (token = Swap.USDG.address) => Orders.approval(this.client, this._need(), token),
-      revoke: (token = Swap.USDG.address, keep = 0n) => this._send(Orders.approveTx(token, BigInt(keep))) };
+      revoke: (token = Swap.USDG.address, keep = 0n) => this._send(Orders.approveTx(token, BigInt(keep))),
+      // after a cancel or expiry: hand back what this one order never pulled (other orders stay covered)
+      release: (rec, keep = 0n) => this._orderRelease(rec, keep) };
     this.baskets = { quote: o => this._basketQuote(o), buy: o => this._basketBuy(o), quoteSell: o => this._basketSellQuote(o), sell: o => this._basketSell(o),
       quoteRebalance: o => this._rebalanceQuote(o), rebalance: o => this._rebalance(o),
       link: (legs, name) => Swap.basketLink(this._legs(legs), { name }), parse: link => Swap.parseBasketLink(link) };
@@ -292,6 +294,19 @@ export class Privo {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "PRIVO could not take the order");
     return { hash: j.hash, order: Orders.toJson(o), signature };
+  }
+
+  // Lowers the approval to PrivoOrders by what a cancelled or expired order never pulled, never below `keep` (what the
+  // bot's open orders still need). Once per order: the record is marked `released` (keep it with the record), so a second
+  // call does not take the same amount off twice. Returns the transaction hash, or null when there is nothing to hand back.
+  async _orderRelease(rec, keep = 0n) {
+    if (rec.released) return null;
+    const me = this._need(), o = Orders.fromJson(rec.order), st = await Orders.orderState(this.client, o);
+    if (st.open) throw new Error("The order is still open: cancel it first, or let it fill or expire");
+    const target = Orders.releaseTarget(await Orders.approval(this.client, me, o.tokenIn), Orders.unusedIn(o, st), BigInt(keep));
+    const hash = target === null ? null : await this._send(Orders.approveTx(o.tokenIn, target));
+    rec.released = hash || true;
+    return hash;
   }
 
   /* ---------- block desk (sealed quotes, one-transaction settlement) ---------- */

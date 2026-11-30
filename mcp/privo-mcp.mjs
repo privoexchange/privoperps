@@ -22,7 +22,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Privo, Swap, Perps } from "../src/privo-sdk.js";
+import { Privo, Swap, Perps, Orders } from "../src/privo-sdk.js";
 
 export const VERSION = "1.1.0";
 const E = process.env;
@@ -237,12 +237,21 @@ export function buildServer(privo = makePrivo(), { readOnly = E.PRIVO_READ_ONLY 
     }))));
 
     server.registerTool("privo_cancel_order", { title: "Cancel an order", annotations: RW,
-      description: "Cancel a limit or TWAP order (one transaction). Unfilled slices can no longer fill.",
+      description: "Cancel a limit or TWAP order (one transaction), then lower the approval to the PrivoOrders contract by what the order never pulled (a second transaction, skipped when there is nothing to hand back). Unfilled slices can no longer fill. Also hands back the approval of an order that already expired.",
       inputSchema: { orderId: z.string().describe("orderId from privo_orders") } },
     wrap(async ({ orderId }) => {
-      const r = orders().find(o => String(o.order.nonce) === orderId);
+      const list = orders(), r = list.find(o => String(o.order.nonce) === orderId);
       if (!r) throw new Error("No order " + orderId + " placed from this server");
-      return { ...tx(await privo.orders.cancel(r)), orderId, cancelled: true };
+      const st = await privo.orders.state(r);
+      const cancelHash = st.open ? await privo.orders.cancel(r) : null;
+      // what the other open orders from this server still need on the same token stays approved
+      const others = list.filter(x => x !== r && x.order.tokenIn.toLowerCase() === r.order.tokenIn.toLowerCase());
+      const states = await Promise.all(others.map(x => privo.orders.state(x).catch(() => ({ open: true, filled: 0 }))));
+      const keep = Object.values(Orders.approvalNeeds(others.map((x, i) => ({ o: Orders.fromJson(x.order), st: states[i] })))).reduce((a, b) => a + b, 0n);
+      let releaseHash = null, releaseError = null;
+      try { releaseHash = await privo.orders.release(r, keep); save("orders", me, list); } catch (e) { releaseError = e.message; }
+      return { ...(cancelHash ? tx(cancelHash) : {}), orderId, cancelled: !!cancelHash || st.cancelled, expired: st.expired && !st.cancelled,
+        approvalLowered: releaseHash ? { hash: releaseHash } : false, ...(releaseError ? { approvalNote: "Not lowered: " + releaseError } : {}) };
     }));
 
     /* ----- perps (Orderly) ----- */
