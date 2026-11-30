@@ -229,6 +229,16 @@ export const positionHistory = (key, id, limit = 50) => priv(key, id, "GET", "/v
 export const fundingHistory = (key, id) => priv(key, id, "GET", "/v1/funding_fee/history");
 export const cancelOrder = (key, id, orderId, symbol) => priv(key, id, "DELETE", "/v1/order?order_id=" + qp(orderId) + "&symbol=" + qp(symbol));
 export const tradeHistory = (key, id) => priv(key, id, "GET", "/v1/trades");
+// Every fill since start_t (ms), 500 a page; stops at maxPages.
+export async function tradeHistoryAll(key, id, { start_t = 0, maxPages = 20 } = {}) {
+  const rows = [];
+  for (let page = 1; page <= maxPages; page++) {
+    const d = await priv(key, id, "GET", "/v1/trades?" + (start_t ? "start_t=" + qp(Math.floor(start_t)) + "&" : "") + "page=" + qp(page) + "&size=500");
+    const r = d?.rows || []; rows.push(...r);
+    if (r.length < 500) break;
+  }
+  return rows;
+}
 export const clientInfo = (key, id) => priv(key, id, "GET", "/v1/client/info");
 // Leverage per market (cross margin): list [{ symbol, leverage }] and set one. Orderly caps it at 1 / base_imr.
 export const leverages = (key, id) => priv(key, id, "GET", "/v1/client/leverages");
