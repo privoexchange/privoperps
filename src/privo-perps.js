@@ -229,16 +229,24 @@ export const positionHistory = (key, id, limit = 50) => priv(key, id, "GET", "/v
 export const fundingHistory = (key, id) => priv(key, id, "GET", "/v1/funding_fee/history");
 export const cancelOrder = (key, id, orderId, symbol) => priv(key, id, "DELETE", "/v1/order?order_id=" + qp(orderId) + "&symbol=" + qp(symbol));
 export const tradeHistory = (key, id) => priv(key, id, "GET", "/v1/trades");
-// Every fill since start_t (ms), 500 a page; stops at maxPages.
-export async function tradeHistoryAll(key, id, { start_t = 0, maxPages = 20 } = {}) {
-  const rows = [];
-  for (let page = 1; page <= maxPages; page++) {
-    const d = await priv(key, id, "GET", "/v1/trades?" + (start_t ? "start_t=" + qp(Math.floor(start_t)) + "&" : "") + "page=" + qp(page) + "&size=500");
-    const r = d?.rows || []; rows.push(...r);
-    if (r.length < 500) break;
+// Every fill since start_t (ms). Orderly's /v1/trades returns only the latest 500 entries of a query (paging does not reach
+// further back), so each request ends at the oldest fill of the last one (end_t) until a request returns fewer than
+// 500 or maxPages requests were made. fetchPage(query) -> rows; fills are kept once by id, newest first.
+export async function pageTradesBack(fetchPage, { start_t = 0, maxPages = 20, size = 500 } = {}) {
+  const out = [], seen = new Set();
+  let end = 0;
+  for (let i = 0; i < maxPages; i++) {
+    const q = (start_t ? "start_t=" + qp(Math.floor(start_t)) + "&" : "") + (end ? "end_t=" + qp(end) + "&" : "") + "page=1&size=" + size;
+    const r = (await fetchPage(q)) || [];
+    for (const t of r) { const k = t.id ?? (t.order_id + ":" + t.executed_timestamp); if (!seen.has(k)) { seen.add(k); out.push(t); } }
+    if (r.length < size) break;
+    const oldest = Math.min(...r.map(t => +t.executed_timestamp).filter(isFinite));
+    if (!isFinite(oldest) || (end && oldest >= end) || oldest <= start_t) break;
+    end = oldest; // inclusive: fills in the same millisecond are kept once by id
   }
-  return rows;
+  return out.sort((a, b) => b.executed_timestamp - a.executed_timestamp);
 }
+export const tradeHistoryAll = (key, id, opts) => pageTradesBack(async q => (await priv(key, id, "GET", "/v1/trades?" + q))?.rows, opts);
 export const clientInfo = (key, id) => priv(key, id, "GET", "/v1/client/info");
 // Leverage per market (cross margin): list [{ symbol, leverage }] and set one. Orderly caps it at 1 / base_imr.
 export const leverages = (key, id) => priv(key, id, "GET", "/v1/client/leverages");

@@ -1,5 +1,5 @@
 // PRIVO Achievements: what each badge measures, XP and levels.   node tools/badges/badges-test.mjs
-const { tradeFacts, badgeState, levelFor, newlyEarned, sampleFacts, BADGES, LEVELS } = await import("../../src/privo-badges.js");
+const { tradeFacts, badgeState, levelFor, newlyEarned, sampleFacts, ordersOf, BADGES, LEVELS } = await import("../../src/privo-badges.js");
 let bad = 0; const ok = (c, m) => { console.log((c ? "  ok    " : "  FAIL  ") + m); if (!c) bad++; };
 const DAY = 86400000, U = (m, d, h = 12) => Date.UTC(2026, m, d, h), NOW = U(10, 30);
 const has = (st, id) => st.list.find(b => b.id === id).done;
@@ -47,6 +47,12 @@ ok(new Set(BADGES.map(b => b.id)).size === BADGES.length && BADGES.length === 21
 
 const seen = st.list.filter(b => b.done && b.id !== "big").map(b => b.id);
 ok(newlyEarned(st, seen).map(b => b.id).join() === "big", "only a badge not seen before is new");
+const A = "0x00000000000000000000000000000000000000aA", Bw = "0x00000000000000000000000000000000000000bB";
+ok(ordersOf([{ order: { maker: A } }, { order: { maker: Bw } }, { order: { maker: A.toLowerCase() } }, null], A) === 2 && ordersOf([{ order: { maker: Bw } }], A) === 0 && ordersOf(null, A) === 0, "orders count only the signed-in wallet's (the list is shared by the browser)");
+const sh = n => badgeState({ ...tradeFacts([], [], {}, { now: NOW }), ...n }).list.find(b => b.id === "sharp");
+ok(sh({ closes: 6, winRate: 1 }).cur === 6 && sh({ closes: 6, winRate: 1 }).goal === 10 && !sh({ closes: 6, winRate: 1 }).done, "Sharpshooter: closes count up to 10 first");
+ok(sh({ closes: 30, winRate: 0.5 }).unit === "%" && sh({ closes: 30, winRate: 0.5 }).cur === 50 && !sh({ closes: 30, winRate: 0.5 }).done, "then it shows the win rate against 60%, not a stuck 9 / 10");
+ok(sh({ closes: 12, winRate: 0.6 }).done, "10+ closes at 60% earns it");
 const ex = badgeState(sampleFacts());
 ok(ex.earned > 8 && ex.earned < 21 && ex.level.n > 2, "the example has some badges, not all");
 

@@ -23,7 +23,7 @@ export const BADGES = [
   { id: "basket", name: "Basket Builder", how: "Buy a basket of stocks in one go", tier: "silver", g: "▦", m: s => [s.baskets, 1] },
   { id: "green", name: "In the Green", how: "Close a trade in profit", tier: "bronze", g: "↗", m: s => [s.wins, 1] },
   { id: "hothand", name: "Hot Hand", how: "Close 3 trades in profit in a row", tier: "silver", g: "≋", m: s => [s.winStreak, 3] },
-  { id: "sharp", name: "Sharpshooter", how: "Close 10 trades with 60% or more in profit", tier: "gold", g: "◎", m: s => [s.closes >= 10 && s.winRate >= 0.6 ? 10 : Math.min(s.closes, 9), 10] },
+  { id: "sharp", name: "Sharpshooter", how: "Close 10 trades with 60% or more in profit", tier: "gold", g: "◎", m: s => s.closes < 10 ? [s.closes, 10] : [Math.round(s.winRate * 100), 60, "%"] }, // 10 closes first, then the win rate
   { id: "diamond", name: "Diamond Hands", how: "Hold a position for 30 days", tier: "silver", g: "◈", m: s => [Math.min(30, Math.floor(s.longestHold / DAY)), 30] },
   { id: "big", name: "Big Ticket", how: "Make a single trade of $1,000 or more", tier: "silver", g: "$", m: s => [s.biggest >= 1000 ? 1 : 0, 1] },
   { id: "roller", name: "High Roller", how: "Trade $10,000 in total", tier: "gold", g: "★", m: s => [Math.min(10000, Math.floor(s.volume)), 10000] },
@@ -85,10 +85,13 @@ export function tradeFacts(spot = [], perps = [], extra = {}, { now = Date.now()
 
 // Every badge with its progress, the XP from earned badges and the level.
 export function badgeState(facts) {
-  const list = BADGES.map(b => { const [cur, goal] = b.m(facts); return { id: b.id, name: b.name, how: b.how, tier: b.tier, g: b.g, cur: Math.min(cur, goal), goal, done: cur >= goal, pts: PTS[b.tier] }; });
+  const list = BADGES.map(b => { const [cur, goal, unit = ""] = b.m(facts); return { id: b.id, name: b.name, how: b.how, tier: b.tier, g: b.g, cur: Math.min(cur, goal), goal, unit, done: cur >= goal, pts: PTS[b.tier] }; });
   const xp = list.reduce((a, b) => a + (b.done ? b.pts : 0), 0);
   return { list, earned: list.filter(b => b.done).length, total: list.length, xp, level: levelFor(xp) };
 }
+
+// Saved orders (privo-orders, shared by every wallet in this browser) that this wallet made.
+export const ordersOf = (list, addr) => Array.isArray(list) && addr ? list.filter(x => String(x?.order?.maker || "").toLowerCase() === addr.toLowerCase()).length : 0;
 
 // Badges earned that were not earned before (for the unlock toast).
 export const newlyEarned = (st, seen) => st.list.filter(b => b.done && !seen.includes(b.id));
@@ -187,7 +190,7 @@ async function gather(addr) {
   const J = await import("./privo-journal.js"), live = window.PrivoLive;
   const read = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } };
   const al = read("privo-alerts"), fo = read("privo-follow"), ord = read("privo-orders");
-  const extra = { orders: Array.isArray(ord) ? ord.length : 0, alerts: (al?.list?.length || 0) + (al?.done?.length || 0), follows: fo?.list?.length || 0 };
+  const extra = { orders: ordersOf(ord, addr), alerts: (al?.list?.length || 0) + (al?.done?.length || 0), follows: fo?.list?.length || 0 };
   const perps = live?.perps?.state?.()?.trades?.rows || [];
   return tradeFacts(J.load(addr).trades, perps, extra);
 }
@@ -199,7 +202,7 @@ function render() {
     <div class="bdgxp"><i style="width:${Math.round(lv.pct * 100)}%"></i></div>
     <div class="bdgsub">${st.earned} of ${st.total} badges${lv.next == null ? " · max level" : ` · ${lv.next - st.xp} XP to ${esc(lv.nextName)}`}. Bronze 10 XP, silver 25, gold 50.</div>
     <div class="bdggrid">${st.list.map(b => `<div class="bdg ${b.tier}${b.done ? " on" : ""}"><div class="bdgi" aria-hidden="true">${esc(b.g)}</div><div><b>${esc(b.name)}</b><small>${esc(b.how)}</small>
-      ${b.done ? `<div class="bdgt">${b.tier} · earned</div>` : `<div class="bdgpr"><i style="width:${Math.round(b.cur / b.goal * 100)}%"></i></div><div class="bdgt">${b.tier} · ${b.goal > 1 ? num(b.cur) + " / " + num(b.goal) : "not yet"}</div>`}</div></div>`).join("")}</div>
+      ${b.done ? `<div class="bdgt">${b.tier} · earned</div>` : `<div class="bdgpr"><i style="width:${Math.round(b.cur / b.goal * 100)}%"></i></div><div class="bdgt">${b.tier} · ${b.unit === "%" ? b.cur + "% won, " + b.goal + "% needed" : b.goal > 1 ? num(b.cur) + " / " + num(b.goal) : "not yet"}</div>`}</div></div>`).join("")}</div>
     <div class="bdgk">Share your badges</div><canvas width="${CW}" height="${CH}"></canvas>
     <div class="bdgacts"><button class="btn solid bddl" type="button">Download</button><button class="btn bdcp" type="button">Copy image</button><button class="btn bdsh" type="button">Share</button><button class="btn bdx" type="button">Post on X</button></div>
     <div class="bdgnote"></div>
@@ -223,20 +226,26 @@ async function open({ example = false } = {}) {
     P.body.innerHTML = `<div class="bdgk">PRIVO Achievements</div><div class="bdglv"><h2>Sign in to see your badges</h2></div><p class="bdgsub">Badges are earned by trading on PRIVO: first trade, a basket, a 7-day streak, a profitable close and more. Sign in with your wallet, or look at an example first.</p><button class="btn solid bdgexb" type="button" style="margin-top:14px">See an example</button>`;
     P.body.querySelector(".bdgexb").onclick = () => open({ example: true }); return;
   }
-  P.st = badgeState(example ? sampleFacts() : await gather(addr));
-  if (!example) remember(addr, P.st);
+  const st = badgeState(example ? sampleFacts() : await gather(addr));
+  if (P.el.hidden || P.example !== example) return; // closed, or reopened another way, while loading
+  P.st = st;
+  if (!example) announce(addr, st);
   render();
 }
 
 // Unlock toasts: the first look at a wallet records what it already has without a toast; after that each new badge gets one.
-function remember(addr, st) { try { localStorage.setItem(SEEN(addr), JSON.stringify(st.list.filter(b => b.done).map(b => b.id))); } catch {} }
-async function check() {
-  const addr = window.PrivoLive?.state?.addr; if (!addr) return;
+function announce(addr, st) {
   let seen = null; try { seen = JSON.parse(localStorage.getItem(SEEN(addr)) || "null"); } catch {}
-  const st = badgeState(await gather(addr));
   if (Array.isArray(seen)) for (const b of newlyEarned(st, seen).slice(0, 3)) window.PrivoLive?.toast?.("Badge unlocked: " + b.name, b.how + " · +" + b.pts + " XP. Portfolio → Badges");
-  remember(addr, st);
-  const btn = document.getElementById("wBadgeBtn"); if (btn) btn.textContent = "◆ Lv " + st.level.n + " · " + st.earned + "/" + st.total;
+  try { localStorage.setItem(SEEN(addr), JSON.stringify(st.list.filter(b => b.done).map(b => b.id))); } catch {}
+}
+async function check() {
+  const btn = document.getElementById("wBadgeBtn"), addr = window.PrivoLive?.state?.addr;
+  if (!addr) { if (btn) btn.textContent = "◆ Badges"; return; } // signed out: no other wallet's level
+  const st = badgeState(await gather(addr));
+  if (window.PrivoLive?.state?.addr !== addr) return; // the wallet changed while reading
+  announce(addr, st);
+  if (btn) btn.textContent = "◆ Lv " + st.level.n + " · " + st.earned + "/" + st.total;
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {

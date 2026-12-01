@@ -268,6 +268,7 @@ function messageSlide(title, text, withExample) {
 
 async function open({ example = false } = {}) {
   const st = build(); st.el.hidden = false; st.example = example;
+  const tok = st.tok = (st.tok || 0) + 1, stale = () => st.el.hidden || st.tok !== tok; // closed or reopened while loading
   const year = wrapYear(), live = window.PrivoLive, addr = live?.state?.addr;
   let spot = [], perps = [];
   if (example) ({ spot, perps } = sampleData(year));
@@ -275,6 +276,7 @@ async function open({ example = false } = {}) {
     const J = await import("./privo-journal.js"); spot = J.load(addr).trades;
     st.slides = messageSlide("Wrapping your year…", "Reading your trades in this browser and your perps fills."); go(0);
     if (live.perps?.ready?.()) perps = await live.perps.allTrades(new Date(year, 0, 1).getTime()).catch(() => live.perps.state?.()?.trades?.rows || []);
+    if (stale()) return;
   }
   const s = wrapStats(spot, perps, { year });
   st.s = s;

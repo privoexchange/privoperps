@@ -33,4 +33,17 @@ ok(csv.startsWith("﻿Date (UTC),Market,") && csv.endsWith("\r\n") && csv.split(
 ok(fileName("0x1234ABCDEF", 7, D) === "privo-trades-0x1234ab-7d-2026-11-01.csv" && fileName("0xabc", 0, D).includes("-all-"), "file name has the wallet, period and date");
 ok(tradeRows([], []).length === 0, "no trades, no rows");
 
+// Orderly returns only the latest 500 fills of a query: paging back by end_t reaches the older ones.
+const { pageTradesBack } = await import("../../src/privo-perps.js");
+const all = Array.from({ length: 1234 }, (_, i) => ({ id: i, executed_timestamp: 1e12 + Math.floor(i / 2) * 1000 })); // two fills per second
+const asked = [];
+const fake = async q => { asked.push(q); const p = new URLSearchParams(q), s = +(p.get("start_t") || 0), e = +(p.get("end_t") || Infinity), n = +p.get("size");
+  return all.filter(t => t.executed_timestamp >= s && t.executed_timestamp <= e).sort((a, b) => b.executed_timestamp - a.executed_timestamp).slice(0, n); };
+const got = await pageTradesBack(fake);
+ok(got.length === 1234 && new Set(got.map(t => t.id)).size === 1234 && got[0].id >= 1232, "every fill once, past the 500 cap, newest first (" + asked.length + " requests)");
+const since = await pageTradesBack(fake, { start_t: 1e12 + 300 * 1000 });
+ok(since.length === 1234 - 600 && since.every(t => t.executed_timestamp >= 1e12 + 300000), "start_t keeps only later fills");
+ok((await pageTradesBack(fake, { maxPages: 1 })).length === 500, "maxPages bounds the requests");
+ok((await pageTradesBack(async () => [])).length === 0, "no fills, one request, nothing");
+
 console.log(bad ? bad + " failed" : "all passed"); process.exit(bad ? 1 : 0);
