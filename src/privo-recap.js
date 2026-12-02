@@ -38,6 +38,8 @@ export function recapStats({ spot = {}, perps = {}, radar = null, names = {}, no
     const lean = radar.flows.map(f => ({ sym: f.sym, buy: f.smartBuy | 0, sell: f.smartSell | 0, net: (f.smartBuy | 0) - (f.smartSell | 0), buyers: f.buyers | 0, sellers: f.sellers | 0 }));
     smart = { buying: lean.filter(f => f.net > 0).sort((a, b) => b.net - a.net || b.buy - a.buy).slice(0, 3), selling: lean.filter(f => f.net < 0).sort((a, b) => a.net - b.net || b.sell - a.sell).slice(0, 3),
       trades: radar.tracked?.trades24h || 0, wallets: radar.tracked?.wallets || 0, ranked: radar.tracked?.smart || 0,
+      // the radar keeps at most rules.maxMoves trades a day, so a full buffer means "at least"
+      capped: (radar.tracked?.trades24h || 0) >= (radar.rules?.maxMoves || 25000),
       crowd: [...lean].sort((a, b) => (b.buyers + b.sellers) - (a.buyers + a.sellers))[0] || null };
     if (!smart.buying.length && !smart.selling.length && !smart.trades) smart = null;
   }
@@ -206,7 +208,7 @@ function storySlides(s) {
   if (s.smart) sl.push(() => { const m = s.smart; return `<div class="k">Smart Money</div><h2>${m.buying[0] ? "Buying " + esc(m.buying[0].sym) : m.selling[0] ? "Selling " + esc(m.selling[0].sym) : "No clear lean"}</h2>
     <p>What the wallets with the best realized returns on PRIVO's markets did in the last 24 hours. Wallet counts, never sizes.</p>
     <div class="reclist">${m.buying.map(f => row(f, `<span class="up">${f.buy} bought · ${f.sell} sold</span>`, "Leaning buy")).join("")}${m.selling.map(f => row(f, `<span class="down">${f.sell} sold · ${f.buy} bought</span>`, "Leaning sell")).join("")}</div>
-    <p class="src">${m.trades.toLocaleString("en-US")} trades by ${m.wallets.toLocaleString("en-US")} tracked wallets in 24 hours · ${m.ranked} ranked. Full list on Arena.</p>`; });
+    <p class="src">${m.capped ? "More than " : ""}${m.trades.toLocaleString("en-US")} trades in 24 hours · ${m.wallets.toLocaleString("en-US")} wallets tracked · ${m.ranked} ranked. Full list on Arena.</p>`; });
   sl.push(() => `<div class="k">Share today</div><canvas width="${CW}" height="${CH}"></canvas>
     <div class="recacts"><button class="btn solid rcdl" type="button">Download</button><button class="btn rccp" type="button">Copy image</button><button class="btn rcsh" type="button">Share</button><button class="btn rcx" type="button">Post on X</button></div>
     <button class="btn rcreplay" type="button">Watch again</button><div class="recnote"></div>`);

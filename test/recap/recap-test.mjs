@@ -31,6 +31,7 @@ const radar = { tracked: { wallets: 1200, smart: 40, trades24h: 900 }, flows: [
   { sym: "ETH", smartBuy: 2, smartSell: 2, buyers: 80, sellers: 70 }] };
 const r = recapStats({ spot, radar });
 ok(r.smart.buying.map(f => f.sym).join() === "TSLA" && r.smart.selling.map(f => f.sym).join() === "NVDA" && r.smart.crowd.sym === "ETH" && r.smart.trades === 900, "Smart Money: lean by ranked wallets, busiest crowd, trade count");
+ok(r.smart.capped === false && recapStats({ spot, radar: { ...radar, tracked: { ...radar.tracked, trades24h: 25000 } } }).smart.capped && !recapStats({ spot, radar: { ...radar, rules: { maxMoves: 50000 }, tracked: { ...radar.tracked, trades24h: 25000 } } }).smart.capped, "a full radar buffer reads as more than, against its own cap");
 ok(recapStats({ spot, radar: { warming: true } }).smart === null && recapStats({ spot, radar: { error: true } }).smart === null, "a warming or failed radar is left out");
 ok(dayKey(new Date(2026, 11, 2, 23, 59).getTime()) === "2026-12-2" && dayKey(new Date(2026, 11, 3, 0, 1).getTime()) === "2026-12-3", "the dot resets at local midnight");
 ok(Object.keys(MARKETS).includes("PRIVO"), "PRIVO is a listed market");
